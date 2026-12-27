@@ -163,6 +163,7 @@ pub struct HeadedWindow {
     /// When these are handled, they will optionally be used to trigger keybindings that
     /// are overridable by web content.
     pending_keyboard_events: RefCell<HashMap<InputEventId, KeyboardEvent>>,
+    terminal_input: bool,
     // Keep this as the last field of the struct to ensure that the rendering context is
     // dropped first.
     // (https://github.com/servo/servo/issues/36711)
@@ -276,6 +277,11 @@ impl HeadedWindow {
             servoshell_preferences.device_pixel_ratio_override,
         ));
 
+        // A terminal can request focus on load, before the first pointer click.
+        if servoshell_preferences.terminal_input {
+            gui.borrow_mut().set_webview_widget_focused(true);
+        }
+
         let tooltip_timer = TooltipTimer::new(
             event_loop_proxy.clone(),
             ServoShellWindowId::from(u64::from(winit_window.id())),
@@ -300,6 +306,7 @@ impl HeadedWindow {
                 .simulate_touch_events
                 .then(Default::default),
             pending_keyboard_events: Default::default(),
+            terminal_input: servoshell_preferences.terminal_input,
             rendering_context,
             last_title: RefCell::new(String::from(INITIAL_WINDOW_TITLE)),
             dialogs: Default::default(),
@@ -420,9 +427,18 @@ impl HeadedWindow {
         window: &Rc<ServoShellWindow>,
         winit_event: KeyEvent,
     ) {
-        // First, handle servoshell key bindings that are not overridable by, or visible to, the page.
         let keyboard_event = keyboard_event_from_winit(&winit_event, self.modifiers_state.get());
-        if self.handle_intercepted_key_bindings(state, window, &keyboard_event) {
+        // A terminal needs Ctrl+W for word deletion and Alt+arrows for navigation.
+        // Bypass both shortcut passes only while the WebView owns keyboard focus.
+        let terminal_shortcut = self.terminal_input &&
+            keyboard_event
+                .event
+                .modifiers
+                .intersects(Modifiers::CONTROL | Modifiers::ALT) &&
+            self.gui.borrow().webview_widget_focused();
+        if !terminal_shortcut &&
+            self.handle_intercepted_key_bindings(state, window, &keyboard_event)
+        {
             return;
         }
 
@@ -437,9 +453,11 @@ impl HeadedWindow {
         }
 
         let id = webview.notify_input_event(InputEvent::Keyboard(keyboard_event.clone()));
-        self.pending_keyboard_events
-            .borrow_mut()
-            .insert(id, keyboard_event);
+        if !terminal_shortcut {
+            self.pending_keyboard_events
+                .borrow_mut()
+                .insert(id, keyboard_event);
+        }
     }
 
     /// Helper function to handle a click

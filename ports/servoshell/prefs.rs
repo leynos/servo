@@ -66,6 +66,8 @@ pub(crate) struct ServoShellPreferences {
     pub clean_shutdown: bool,
     /// Enable native window's titlebar and decorations.
     pub no_native_titlebar: bool,
+    /// Deliver modified keys directly to a focused terminal WebView.
+    pub terminal_input: bool,
     /// URL string of the homepage.
     pub homepage: String,
     /// URL string of the search engine page with '%s' standing in for the search term.
@@ -125,6 +127,7 @@ impl Default for ServoShellPreferences {
             homepage: "https://servo.org".into(),
             initial_window_size: Size2D::new(1024, 740),
             no_native_titlebar: true,
+            terminal_input: false,
             screen_size_override: None,
             simulate_touch_events: false,
             searchpage: "https://duckduckgo.com/html/?q=%s".into(),
@@ -498,6 +501,10 @@ struct CmdArgs {
     #[bpaf(short('b'), long)]
     no_native_titlebar: bool,
 
+    /// Send Ctrl and Alt shortcuts to focused web content, including Ctrl+W.
+    #[bpaf(long)]
+    terminal_input: bool,
+
     /// Path to an output image. The format of the image is determined by the extension.
     /// Supports all formats that `rust-image` does.
     #[bpaf(short('o'), argument("test.png"), long)]
@@ -745,6 +752,7 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
     let servoshell_preferences = ServoShellPreferences {
         url: Some(cmd_args.url),
         no_native_titlebar: cmd_args.no_native_titlebar,
+        terminal_input: cmd_args.terminal_input,
         device_pixel_ratio_override: cmd_args.device_pixel_ratio,
         clean_shutdown: cmd_args.clean_shutdown,
         headless: cmd_args.headless,
@@ -923,6 +931,12 @@ fn test_parse(arg: &str) -> (Opts, Preferences, ServoShellPreferences) {
             unreachable!("We always have valid preference in our test cases")
         },
     }
+}
+
+#[test]
+fn terminal_input_requires_opt_in() {
+    assert!(!test_parse("").2.terminal_input);
+    assert!(test_parse("--terminal-input").2.terminal_input);
 }
 
 #[test]
