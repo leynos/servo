@@ -17,7 +17,7 @@ use crossbeam_channel::{RecvTimeoutError, Sender};
 use euclid::{Angle, Length, Point2D, Rect, Rotation3D, Scale, Size2D, UnknownUnit, Vector3D};
 use keyboard_types::ShortcutMatcher;
 use log::{debug, error, info};
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use servo::webxr::Quitter;
 use servo::{
     AuthenticationRequest, BluetoothDeviceSelectionRequest, Cursor, CursorId,
@@ -132,6 +132,17 @@ struct CachedCustomCursor {
     cursor: CustomCursor,
 }
 
+// winit 0.30's X11 backend emits Disabled when it creates a non-IME
+// context, including in response to our own set_ime_allowed(false).
+// This can arrive after a different editor has already requested the IME.
+// There is no user dismissal signal on that backend.
+fn ime_disable_can_be_user_dismissal(display: RawDisplayHandle) -> bool {
+    !matches!(
+        display,
+        RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)
+    )
+}
+
 pub struct HeadedWindow {
     /// The [`EventLoopProxy`] for this [`HeadedWindow`].
     event_loop_proxy: EventLoopProxy<AppEvent>,
@@ -176,6 +187,7 @@ pub struct HeadedWindow {
     /// The [`EmbedderControlId`] of the currently showing [`InputMethod`] interfaces,
     /// if one is showing.
     visible_input_method: Cell<Option<EmbedderControlId>>,
+    ime_disable_can_be_user_dismissal: bool,
     /// The position of the mouse cursor after the most recent `MouseMove` event.
     last_mouse_position: Cell<Option<Point2D<f32, DeviceIndependentPixel>>>,
     tooltip_timer: TooltipTimer,
@@ -311,6 +323,9 @@ impl HeadedWindow {
             last_title: RefCell::new(String::from(INITIAL_WINDOW_TITLE)),
             dialogs: Default::default(),
             visible_input_method: Default::default(),
+            ime_disable_can_be_user_dismissal: ime_disable_can_be_user_dismissal(
+                display_handle.as_raw(),
+            ),
             last_mouse_position: Default::default(),
             tooltip_timer,
             current_cursor: Default::default(),
@@ -955,7 +970,9 @@ impl HeadedWindow {
                         //    expect any IME to be open and shouldn't send any more messages to
                         //    Servo as it might cause unexpected blurring of the newly focused
                         //    element.
-                        if self.visible_input_method.take().is_some() {
+                        if self.ime_disable_can_be_user_dismissal &&
+                            self.visible_input_method.take().is_some()
+                        {
                             webview.notify_input_event(InputEvent::Ime(ImeEvent::Dismissed));
                         }
                     },
@@ -1586,4 +1603,19 @@ impl TouchEventSimulator {
         )));
         true
     }
+}
+
+#[test]
+fn x11_ime_disable_does_not_dismiss_the_new_editor() {
+    use raw_window_handle::{WindowsDisplayHandle, XcbDisplayHandle, XlibDisplayHandle};
+
+    assert!(!ime_disable_can_be_user_dismissal(
+        XlibDisplayHandle::new(None, 0).into()
+    ));
+    assert!(!ime_disable_can_be_user_dismissal(
+        XcbDisplayHandle::new(None, 0).into()
+    ));
+    assert!(ime_disable_can_be_user_dismissal(
+        WindowsDisplayHandle::new().into()
+    ));
 }
