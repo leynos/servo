@@ -79,6 +79,11 @@ impl KeyboardEvent {
         keyboard_event: &keyboard_types::KeyboardEvent,
     ) -> DomRoot<KeyboardEvent> {
         let keycode = legacy_keycode_for_keyboard_event(keyboard_event);
+        let char_code = if event_type == atom!("keypress") {
+            keyboard_event.key.legacy_charcode()
+        } else {
+            0
+        };
         Self::new_with_proto(
             cx,
             window,
@@ -95,7 +100,7 @@ impl KeyboardEvent {
             keyboard_event.repeat,
             keyboard_event.is_composing,
             keyboard_event.modifiers,
-            0, /* char_code */
+            char_code,
             keycode,
         )
     }

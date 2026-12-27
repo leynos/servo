@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Platform character codes follow the typed character only on keypress</title>
+<link rel="help" href="https://w3c.github.io/uievents/#dom-keyboardevent-charcode">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<textarea></textarea>
+<script>
+promise_test(async t => {
+  const target = document.querySelector("textarea");
+  const events = [];
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    target.addEventListener(type, event => {
+      if (event.key !== "Shift") {
+        events.push(type + ":" + event.charCode);
+      }
+    });
+  }
+
+  target.focus();
+  await test_driver.send_keys(target, "kK");
+  assert_array_equals(events, [
+    "keydown:0", "keypress:107", "keyup:0",
+    "keydown:0", "keypress:75", "keyup:0",
+  ]);
+  assert_equals(target.value, "kK");
+}, "Character codes preserve case and are zero on keydown and keyup");
+</script>
